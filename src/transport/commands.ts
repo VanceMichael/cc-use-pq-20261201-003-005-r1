@@ -4,10 +4,12 @@ import { TurnoverDesk } from '../turnover/desk.js'
 import { CommissioningDesk } from '../turnover/commissioning.js'
 import { DockDesk } from '../operations/dock-desk.js'
 import { AdmissionDesk } from '../visitors/admission-desk.js'
+import { OfflineDesk } from '../visitors/offline-desk.js'
 import { ControlBoard } from '../operations/control-board.js'
 import { steps } from '../turnover/handoff.js'
 import { type Action, VenueState } from '../service-state.js'
-import { eventProposal, fields, fitoutReport, freightInput, integer, known, option, string, ticketInput } from './input.js'
+import { eventProposal, fields, fitoutReport, freightInput, integer, known, offlineGrantInput,
+  offlineResolveInput, offlineSyncInput, option, string, ticketInput } from './input.js'
 
 type Handler = (action: Action, raw: unknown) => unknown
 
@@ -27,6 +29,7 @@ export class CommandRouter {
     const freight = new DockDesk(state)
     const fitout = new CommissioningDesk(state)
     const admissions = new AdmissionDesk(state)
+    const offline = new OfflineDesk(state)
     const board = this.board = new ControlBoard(state)
     this.commands = new Map<string, Handler>([
       ['schedule', (action, raw) => agenda.schedule(action, eventProposal(raw))],
@@ -123,6 +126,13 @@ export class CommandRouter {
         const data = known(fields(raw), ['ticketId', 'eventId'])
         return admissions.exit(action, string(data, 'ticketId'), string(data, 'eventId'))
       }],
+      ['offline-grant', (action, raw) => offline.grant(action, offlineGrantInput(raw))],
+      ['offline-recall', (action, raw) => {
+        const data = known(fields(raw), ['grantId'])
+        return offline.recall(action, string(data, 'grantId'))
+      }],
+      ['offline-sync', (action, raw) => offline.sync(action, offlineSyncInput(raw))],
+      ['offline-resolve', (action, raw) => offline.resolve(action, offlineResolveInput(raw))],
       ['notice-acknowledge', (action, raw) => {
         const data = known(fields(raw), ['deliveryId'])
         return board.acknowledge(action, string(data, 'deliveryId'))

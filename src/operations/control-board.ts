@@ -4,6 +4,7 @@ import { type Closure, occupation, type ScheduledEvent } from '../planning/agend
 import { type Action, VenueState } from '../service-state.js'
 import { roleIs, type Handoff, type Operator } from '../turnover/handoff.js'
 import { admission, type Gate, activeHolds } from '../visitors/gate.js'
+import { reconciliation, unverifiedCount, type OfflineGrant, type OfflineRecord } from '../visitors/offline.js'
 import { ticketTotals, type Ticket } from '../visitors/tickets.js'
 import { operationsBoard } from './readiness.js'
 import { dockBoard, type FreightBooking } from './freight.js'
@@ -148,6 +149,7 @@ export class ControlBoard {
         gates: db.list<Gate>('gates'),
         freight: [...db.list<FreightBooking>('freight').values()],
         tickets: [...db.list<Ticket>('tickets').values()],
+        offline: [...db.list<OfflineRecord>('offlineRecords').values()],
       }, clock(minute), quantity(horizon, 'horizon', 1, 10080)),
     }))
   }
@@ -160,9 +162,21 @@ export class ControlBoard {
       const tickets = [...db.list<Ticket>('tickets').values()].filter(item => item.eventId === event.id)
       return {
         version: db.version, stage: gates?.stage, counts: ticketTotals(tickets, event),
+        unverified: unverifiedCount(db.list<OfflineRecord>('offlineRecords').values(), event.id),
         inside: tickets.filter(item => item.state === 'inside').map(item =>
           ({ id: item.id, party: item.party, class: item.ticketClass, arrived: item.enteredAt })),
       }
+    })
+  }
+
+  offline(eventId: string, actor: Operator) {
+    return this.service.ledger.read(db => {
+      const event = this.service.event(db, eventId)
+      if (actor.role === 'organizer') this.service.requireOrganizer(actor, event)
+      else roleIs(actor, 'facilities', 'gate', 'inspector')
+      const report = reconciliation(db.list<OfflineGrant>('grants').values(),
+        db.list<OfflineRecord>('offlineRecords').values(), event)
+      return { version: db.version, eventId: event.id, ...report }
     })
   }
 }

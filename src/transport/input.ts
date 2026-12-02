@@ -1,7 +1,9 @@
-import { BusinessError, identifier, label, requireCondition } from '../domain.js'
+import { BusinessError, identifier, label, requireCondition, unique } from '../domain.js'
 import { eventKinds, zonesKinds, type EventProposal, type ResourcePool, type Site, type Zone } from '../planning/agenda.js'
 import { purposes, type BookingInput } from '../operations/freight.js'
 import { ticketClasses, type TicketInput } from '../visitors/tickets.js'
+import type { GrantInput } from '../visitors/offline.js'
+import type { ResolveInput, SyncInput } from '../visitors/offline-desk.js'
 import type { FitoutReport } from '../turnover/fitout.js'
 import { roles, type Operator } from '../turnover/handoff.js'
 
@@ -84,6 +86,45 @@ export function ticketInput(value: unknown): TicketInput {
     id: identifier(string(body, 'id')), eventId: identifier(string(body, 'eventId')),
     ticketClass: option(body, 'ticketClass', ticketClasses), holder: string(body, 'holder'),
     party: integer(body, 'party'),
+  }
+}
+
+export function offlineGrantInput(value: unknown): GrantInput {
+  const body = known(fields(value), ['id', 'eventId', 'checkpoint', 'quota'])
+  return {
+    id: identifier(string(body, 'id'), 'grant id'), eventId: identifier(string(body, 'eventId')),
+    checkpoint: identifier(string(body, 'checkpoint'), 'checkpoint'), quota: integer(body, 'quota'),
+  }
+}
+
+export function offlineSyncInput(value: unknown): SyncInput {
+  const body = known(fields(value), ['grantId', 'records'])
+  const entries = array(body, 'records')
+  requireCondition(entries.length >= 1 && entries.length <= 500, 'BAD_QUANTITY', 'records is out of range')
+  const records = entries.map(entry => {
+    const item = known(fields(entry, 'record'), ['recordId', 'ticketId', 'party', 'localMinute'])
+    const local = item.localMinute
+    requireCondition(local === undefined || local === null ||
+      (typeof local === 'number' && Number.isSafeInteger(local) && local >= 0),
+      'INVALID_BODY', 'localMinute must be a whole UTC minute')
+    return {
+      recordId: identifier(string(item, 'recordId'), 'record id'),
+      ticketId: identifier(string(item, 'ticketId'), 'ticket id'),
+      party: integer(item, 'party'),
+      localMinute: typeof local === 'number' ? local : null,
+    }
+  })
+  unique(records.map(record => record.recordId), 'record id')
+  return { grantId: identifier(string(body, 'grantId'), 'grant id'), records }
+}
+
+export function offlineResolveInput(value: unknown): ResolveInput {
+  const body = known(fields(value), ['grantId', 'recordId', 'decision', 'note'])
+  return {
+    grantId: identifier(string(body, 'grantId'), 'grant id'),
+    recordId: identifier(string(body, 'recordId'), 'record id'),
+    decision: option(body, 'decision', ['confirm', 'reject'] as const),
+    note: label(string(body, 'note')),
   }
 }
 

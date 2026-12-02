@@ -5,6 +5,7 @@ import type { Fitout } from '../turnover/fitout.js'
 import { pendingTests } from '../turnover/fitout.js'
 import type { Handoff } from '../turnover/handoff.js'
 import { activeHolds, type Gate } from '../visitors/gate.js'
+import type { OfflineRecord } from '../visitors/offline.js'
 import type { Ticket } from '../visitors/tickets.js'
 import { ticketTotals } from '../visitors/tickets.js'
 
@@ -15,6 +16,7 @@ interface Snapshot {
   gates: Map<string, Gate>
   freight: FreightBooking[]
   tickets: Ticket[]
+  offline: OfflineRecord[]
 }
 
 interface Condition {
@@ -30,6 +32,9 @@ function progressFor(agenda: Agenda, event: ScheduledEvent, snapshot: Snapshot, 
   const fitout = fitouts.get(event.id)
   const gate = gates.get(event.id)
   const occupancy = ticketTotals(snapshot.tickets, event)
+  const unverified = snapshot.offline
+    .filter(item => item.eventId === event.id && item.status === 'quarantined')
+    .reduce((sum, item) => sum + item.party, 0)
   const releasing = now >= event.teardown.start
   const conditions: Condition[] = []
   if (!releasing) {
@@ -56,6 +61,7 @@ function progressFor(agenda: Agenda, event: ScheduledEvent, snapshot: Snapshot, 
     const handoff = handoffs.get(event.id)
     if (handoff?.stage !== 'released') {
       if (occupancy.inside) conditions.push({ code: 'VISITORS_REMAIN', owner: 'gate', reference: event.id })
+      if (unverified) conditions.push({ code: 'UNVERIFIED_ADMISSIONS', owner: 'gate', reference: event.id })
       for (const booking of freight) {
         if (booking.eventId === event.id && booking.state === 'inside') {
           conditions.push({ code: 'TRUCK_INSIDE', owner: 'logistics', reference: booking.id })
@@ -78,6 +84,7 @@ function progressFor(agenda: Agenda, event: ScheduledEvent, snapshot: Snapshot, 
     readiness: conditions.length ? 'attention' : 'clear',
     overdue: conditions.length > 0 && (releasing ? now >= plannedRelease : now >= latestPreparation),
     inside: occupancy.inside,
+    unverified,
   }
 }
 

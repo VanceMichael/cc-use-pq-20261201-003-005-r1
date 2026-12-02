@@ -115,7 +115,8 @@ function statusFor(code: string): number {
   if (code === 'ROLE_REQUIRED') return 403
   if (code === 'METHOD_NOT_ALLOWED') return 405
   if (code === 'UNKNOWN_ROUTE' || code === 'UNKNOWN_EVENT' || code === 'UNKNOWN_BOOKING' ||
-      code === 'UNKNOWN_TICKET' || code === 'UNKNOWN_ITEM') return 404
+      code === 'UNKNOWN_TICKET' || code === 'UNKNOWN_ITEM' ||
+      code === 'UNKNOWN_GRANT' || code === 'UNKNOWN_RECORD') return 404
   if (code === 'UNSUPPORTED_MEDIA') return 415
   if (code === 'BODY_TOO_LARGE') return 413
   if (code.startsWith('BAD_') || code.startsWith('INVALID_') ||
@@ -150,6 +151,11 @@ function getResponse(router: CommandRouter, directory: OperatorDirectory, req: I
     allowedQuery(url, ['after', 'limit', 'event'])
     return router.board.audit(actor, queryInt(url, 'after', 0, 0, Number.MAX_SAFE_INTEGER),
       queryInt(url, 'limit', 100, 1, 500), queryId(url, 'event'))
+  }
+  const offlinePath = /^\/v1\/events\/([^/]+)\/offline$/.exec(path)
+  if (offlinePath) {
+    allowedQuery(url, [])
+    return router.board.offline(pathId(offlinePath[1]), actor)
   }
   const resource = /^\/v1\/(events|zones|docks|gates)\/([^/]+)$/.exec(path)
   if (resource) {

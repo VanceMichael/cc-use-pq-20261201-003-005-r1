@@ -1,7 +1,8 @@
-import { clock, requireCondition, textCompare } from '../domain.js'
+import { BusinessError, clock, requireCondition, textCompare } from '../domain.js'
 import { type Action, VenueState } from '../service-state.js'
 import { begin, release, type Handoff, type Step, addCheck, raiseObstruction, resolveObstruction } from './handoff.js'
 import { type FreightBooking } from '../operations/freight.js'
+import { unverifiedCount, type OfflineRecord } from '../visitors/offline.js'
 import { ticketTotals, type Ticket } from '../visitors/tickets.js'
 import type { ScheduledEvent } from '../planning/agenda.js'
 import type { WriteView } from '../storage/ledger.js'
@@ -52,6 +53,11 @@ export class TurnoverDesk {
         .filter(item => item.eventId === event.id && item.state === 'inside')
         .map(item => item.id).sort(textCompare)
       const visitors = ticketTotals(db.list<Ticket>('tickets').values(), event).inside
+      const unverified = unverifiedCount(db.list<OfflineRecord>('offlineRecords').values(), event.id)
+      if (unverified > 0) {
+        throw new BusinessError('UNVERIFIED_ADMISSIONS',
+          'Offline admissions still await verification and cannot be counted as gone', { unverified })
+      }
       const record = release(this.service.handoff(db, event), event, action.actor, clock(action.minute), trucks, visitors)
       this.service.send(db, event, 'released', action.minute, 'Zone released by facilities')
       this.persist(db, event, record, 'handoff.released', { releasedAt: record.releasedAt })
